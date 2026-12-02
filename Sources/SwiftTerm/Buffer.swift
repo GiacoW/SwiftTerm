@@ -1152,6 +1152,23 @@ public final class Buffer {
     // that we fetched, and the column.
     var lastBufferStorage: (y: Int, x: Int, cols: Int, rows: Int) = (0, 0, 0, 0)
 
+    /// The row change of an autowrap. Like xterm's `xtermIndex`, the region only
+    /// scrolls when the cursor is ON its bottom margin; a cursor below the region
+    /// (a TUI that keeps its prompt in rows reserved under a DECSTBM region, such
+    /// as ds4-agent/linenoise) just moves down, and on the last screen row it
+    /// stays put. The old `_y >= _scrollBottom` scrolled the output region for
+    /// every wrap of a prompt that outgrew one row.
+    private func wrapToNextRow() {
+        if _y == _scrollBottom {
+            scroll (true)
+        } else if _y < _rows - 1 {
+            _y += 1
+            // The line already exists (eg. the initial viewport), mark it as a
+            // wrapped line
+            _lines [_y + _yBase].isWrapped = true
+        }
+    }
+
     /// Bulk-inserts ASCII characters (all width-1, non-combining).
     /// Returns number of bytes consumed. Returns 0 if insert mode is active.
     func insertAsciiRun(_ bytes: ArraySlice<UInt8>, attribute: Attribute) -> Int {
@@ -1164,12 +1181,7 @@ public final class Buffer {
             if _x > right {
                 guard wraparound else { break }
                 _x = marginMode ? _marginLeft : 0
-                if _y >= _scrollBottom {
-                    scroll(true)
-                } else {
-                    _y += 1
-                    _lines[_y].isWrapped = true
-                }
+                wrapToNextRow()
             }
             let available = right - _x + 1
             let runLen = min(available, bytes.endIndex - idx)
@@ -1201,15 +1213,7 @@ public final class Buffer {
             // automatically wraps to the beginning of the next line
             if wraparound {
                 _x = marginMode ? _marginLeft : 0
-                
-                if _y >= _scrollBottom {
-                    scroll (true)
-                } else {
-                    // The line already exists (eg. the initial viewport), mark it as a
-                    // wrapped line
-                    _y += 1
-                    _lines [_y].isWrapped = true
-                }
+                wrapToNextRow()
                 // row changed, get it again
             } else {
                 if (chWidth == 2) {
